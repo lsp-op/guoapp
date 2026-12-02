@@ -1,0 +1,138 @@
+diff --git a/lib/app_language_en.dart b/lib/app_language_en.dart
+index 516278f..d2b9a11 100644
+--- a/lib/app_language_en.dart
++++ b/lib/app_language_en.dart
+@@ -901,6 +901,9 @@ const englishTexts = <String, String>{
+   '与播放器内设置同步': 'Synced with the player setting',
+   '长按倍速': 'Hold-to-speed',
+   '按住画面或方向键时临时使用的倍速': 'Temporary speed while holding the screen or arrow keys',
++  '显示加速提示': 'Speed-up indicator',
++  '长按加速时在画面上显示倍速，关闭后不显示':
++      'Shows the speed on screen while holding to speed up; off hides it',
+   '默认清晰度': 'Default quality',
+   '指定清晰度不可用时，使用源站可用画质':
+       'If the chosen quality isn\'t available, the source\'s available quality is used',
+diff --git a/lib/playback_preferences.dart b/lib/playback_preferences.dart
+index b6f8b8a..abe7281 100644
+--- a/lib/playback_preferences.dart
++++ b/lib/playback_preferences.dart
+@@ -99,6 +99,7 @@ class PlaybackPreferences {
+   const PlaybackPreferences({
+     this.speed = 1,
+     this.boostSpeed = 2,
++    this.boostHint = true,
+     this.quality = 0,
+     this.autoAdvance = true,
+     this.danmaku = true,
+@@ -146,6 +147,7 @@ class PlaybackPreferences {
+   final double danmakuSpeed;
+   final DanmakuMerge danmakuMerge;
+   final double boostSpeed;
++  final bool boostHint;
+ 
+   String get boostLabel =>
+       tr('{0} 倍速', [boostSpeed % 1 == 0 ? boostSpeed.toInt() : boostSpeed]);
+@@ -186,6 +188,7 @@ class PlaybackPreferences {
+     double? danmakuSpeed,
+     DanmakuMerge? danmakuMerge,
+     double? boostSpeed,
++    bool? boostHint,
+     List<String>? danmakuWords,
+     bool? preload,
+     AndroidPlayerEngine? androidEngine,
+@@ -220,6 +223,7 @@ class PlaybackPreferences {
+     danmakuSpeed: danmakuSpeed ?? this.danmakuSpeed,
+     danmakuMerge: danmakuMerge ?? this.danmakuMerge,
+     boostSpeed: boostSpeed ?? this.boostSpeed,
++    boostHint: boostHint ?? this.boostHint,
+     danmakuWords: danmakuWords ?? this.danmakuWords,
+     preload: preload ?? this.preload,
+     androidEngine: androidEngine ?? this.androidEngine,
+@@ -256,6 +260,7 @@ class PlaybackPreferences {
+     'danmakuSpeed': danmakuSpeed,
+     'danmakuMerge': danmakuMerge.name,
+     'boostSpeed': boostSpeed,
++    'boostHint': boostHint,
+     'danmakuWords': danmakuWords,
+     'preload': preload,
+     if (androidEngine != AndroidPlayerEngine.exoplayer)
+@@ -293,6 +298,7 @@ class PlaybackPreferences {
+     return PlaybackPreferences(
+       speed: speed,
+       boostSpeed: boostSpeeds.contains(boostSpeed) ? boostSpeed : 2,
++      boostHint: value['boostHint'] as bool? ?? true,
+       quality: quality,
+       autoAdvance: autoAdvance,
+       danmaku: danmaku,
+diff --git a/lib/ui/player/landscape_player_page.dart b/lib/ui/player/landscape_player_page.dart
+index b384111..5c42d8f 100644
+--- a/lib/ui/player/landscape_player_page.dart
++++ b/lib/ui/player/landscape_player_page.dart
+@@ -586,7 +586,8 @@ class _LandscapePlayerPageState extends State<LandscapePlayerPage>
+           right: 0,
+           top: full ? 24 : 12,
+           child: FadePresence(
+-            child: session.boosting
++            child:
++                session.boosting && session.store.playbackPreferences.boostHint
+                 ? IgnorePointer(child: Center(child: _boostBadge()))
+                 : null,
+           ),
+diff --git a/lib/ui/player/player_surface.dart b/lib/ui/player/player_surface.dart
+index 04476f6..04028d4 100644
+--- a/lib/ui/player/player_surface.dart
++++ b/lib/ui/player/player_surface.dart
+@@ -1086,7 +1086,8 @@ class _PlayerSurfaceState extends State<PlayerSurface> {
+   Widget _hint() => ValueListenableBuilder(
+     valueListenable: widget.hint,
+     builder: (context, hint, _) {
+-      final boosting = _session.boosting;
++      final boosting =
++          _session.boosting && _session.store.playbackPreferences.boostHint;
+       final text = boosting ? tr('倍速播放中') : hint;
+       return FadePresence(
+         child: text.isEmpty
+diff --git a/lib/ui/settings/settings_sections.dart b/lib/ui/settings/settings_sections.dart
+index 570e526..9230892 100644
+--- a/lib/ui/settings/settings_sections.dart
++++ b/lib/ui/settings/settings_sections.dart
+@@ -214,6 +214,13 @@ class SettingsSection extends StatelessWidget {
+             onChanged: (speed) =>
+                 savePreferences(preferences.copyWith(boostSpeed: speed)),
+           ),
++          SwitchTile(
++            title: tr('显示加速提示'),
++            subtitle: tr('长按加速时在画面上显示倍速，关闭后不显示'),
++            value: preferences.boostHint,
++            onChanged: (value) =>
++                savePreferences(preferences.copyWith(boostHint: value)),
++          ),
+           ValueTile<int>(
+             title: tr('默认清晰度'),
+             subtitle: tr('指定清晰度不可用时，使用源站可用画质'),
+diff --git a/test/playback_preferences_test.dart b/test/playback_preferences_test.dart
+index d57b951..c677462 100644
+--- a/test/playback_preferences_test.dart
++++ b/test/playback_preferences_test.dart
+@@ -20,6 +20,7 @@ void main() {
+     expect(preferences.danmakuSpeed, 1);
+     expect(preferences.danmakuMerge, DanmakuMerge.ten);
+     expect(preferences.danmakuWords, isEmpty);
++    expect(preferences.boostHint, isTrue);
+   });
+ 
+   test('danmaku values round trip through json', () {
+@@ -43,6 +44,13 @@ void main() {
+     expect(restored.danmakuWords, ['剧透', '广告']);
+   });
+ 
++  test('boost hint round trips through json', () {
++    const preferences = PlaybackPreferences(boostHint: false, boostSpeed: 3);
++    final restored = PlaybackPreferences.fromJson(preferences.toJson());
++    expect(restored.boostHint, isFalse);
++    expect(restored.boostSpeed, 3);
++  });
++
+   test('out of range danmaku values are clamped', () {
+     final preferences = PlaybackPreferences.fromJson(const {
+       'danmakuScale': 9,
