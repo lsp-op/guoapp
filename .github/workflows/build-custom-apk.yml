@@ -31,10 +31,6 @@ jobs:
       - name: Apply custom patch
         run: |
           set -euo pipefail
-          if [ ! -f boost-hint.patch ]; then
-            echo "缺少 boost-hint.patch，请先上传到仓库根目录。" >&2
-            exit 1
-          fi
           git apply --ignore-whitespace --verbose boost-hint.patch
           git --no-pager diff --stat
 
@@ -63,6 +59,33 @@ jobs:
       - name: Install NDK
         run: sdkmanager 'ndk;28.2.13676358'
 
+      - name: Ensure signing key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -f .signing/custom.jks.b64 ]; then
+            base64 -d .signing/custom.jks.b64 > "$RUNNER_TEMP/custom.jks"
+          else
+            keytool -genkeypair -keystore "$RUNNER_TEMP/custom.jks" -storetype JKS \
+              -alias custom -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass guoapp-custom -keypass guoapp-custom \
+              -dname "CN=guoapp custom, O=personal, C=CN"
+            mkdir -p .signing
+            base64 "$RUNNER_TEMP/custom.jks" > .signing/custom.jks.b64
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add .signing/custom.jks.b64
+            git commit -m "add custom signing key"
+            git push
+          fi
+          {
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/custom.jks"
+            echo "ANDROID_KEYSTORE_PASSWORD=guoapp-custom"
+            echo "ANDROID_KEY_ALIAS=custom"
+            echo "ANDROID_KEY_PASSWORD=guoapp-custom"
+          } >> "$GITHUB_ENV"
+
       - name: Resolve target platform
         id: target
         run: |
@@ -73,6 +96,8 @@ jobs:
           esac
 
       - name: Build Go core
+        env:
+          BUNDLED_MODULES: bundled-modules/hongguo
         run: python3 scripts/build_native.py --platform android --abi ${{ inputs.abi }}
 
       - name: Build APK
@@ -99,5 +124,5 @@ jobs:
           tag="custom-apk-${{ github.run_number }}"
           gh release create "$tag" build/app/outputs/flutter-apk/*.apk \
             --title "自定义 APK #${{ github.run_number }}" \
-            --notes "包含「显示加速提示」开关，debug 签名，可直接安装。" \
+            --notes "内置红果站源 1.0.9，含「显示加速提示」开关，固定签名。" \
             --latest=false
