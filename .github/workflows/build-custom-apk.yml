@@ -121,8 +121,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          version=$(sed -n 's/^version: *//p' pubspec.yaml | head -n1)
+          notes=$(mktemp)
+          awk -v v="## $version" '$0 == v {flag=1; next} /^## / {flag=0} flag' CHANGELOG.md > "$notes"
           tag="custom-apk-${{ github.run_number }}"
           gh release create "$tag" build/app/outputs/flutter-apk/*.apk \
-            --title "自定义 APK #${{ github.run_number }}" \
-            --notes "内置红果站源 1.0.9，含「显示加速提示」开关，固定签名。" \
+            --title "小果影视 $version" \
+            --notes-file "$notes" \
             --latest=false
