@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -25,20 +24,20 @@ type Config struct {
 }
 
 type Downloader struct {
-	rankings          rankingCache
-	cfg               Config
-	client            *http.Client
-	reserveMu         sync.Mutex
-	reserveNext       uint64
-	reservations      map[uint64]func()
-	providerMu        sync.Mutex
-	providerHosts     map[string]string
-	providersMu       sync.Mutex
-	providers         map[string]Provider
-	providerRevisions map[string]uint64
-	limiter           *requestLimiter
-	proxyRouter       *proxyRouter
-	directOnce         sync.Once
+	rankings           rankingCache
+	cfg                Config
+	client             *http.Client
+	reserveMu          sync.Mutex
+	reserveNext        uint64
+	reservations       map[uint64]reservation
+	providerMu         sync.Mutex
+	providerHosts      map[string]string
+	providersMu        sync.Mutex
+	providers          map[string]Provider
+	providerRevisions  map[string]uint64
+	limiter            *requestLimiter
+	proxyRouter        *proxyRouter
+	directMu           sync.Mutex
 	direct             *http.Client
 	diagnostics        *diagnosticLog
 	disableHLSAdFilter atomic.Bool
@@ -270,11 +269,7 @@ func newNativeEngine(directory, cache, downloads string) (*nativeEngine, error) 
 	d := &Downloader{cfg: cfg, providerHosts: map[string]string{}, proxyRouter: router,
 		limiter: newRequestLimiter(3, 0), diagnostics: newDiagnosticLog(directory)}
 	router.record = d.recordDiagnostic
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
-	transport.MaxIdleConnsPerHost = 8
-	transport.ResponseHeaderTimeout = 20 * time.Second
-	transport.Proxy = router.proxy
+	transport := newCoreTransport(router.proxy, cfg.InsecureTLS)
 	cdn := newCDNTransport(transport, newDNSResolver(transport))
 	d.client = &http.Client{Transport: newHuangguoBrowserTransport(cdn, d), Timeout: 45 * time.Second,
 		CheckRedirect: func(request *http.Request, via []*http.Request) error {
@@ -318,6 +313,9 @@ func NativeRequest(raw string) (result string) {
 		}
 		if errors.Is(err, ErrSourceLogin) {
 			envelope["code"] = "source_login"
+		}
+		if errors.Is(err, ErrSourceUnavailable) {
+			envelope["code"] = "source_unavailable"
 		}
 		var backoff *RequestBackoff
 		if errors.As(err, &backoff) {
@@ -399,6 +397,9 @@ func nativeDispatch(input nativeInput) (any, error) {
 		})
 	case "updateSystemProxy":
 		return true, engine.updateSystemProxy(input.SystemProxy)
+	case "resetNetwork":
+		engine.resetNetwork()
+		return true, nil
 	case "resourceSettings":
 		return engine.resourceSettings(), nil
 	case "saveResourceSettings":
@@ -509,9 +510,9 @@ func nativeDispatch(input nativeInput) (any, error) {
 	case "metadata":
 		return engine.nativeMetadata(ctx, input.Drama)
 	case "followCheck":
-		return engine.nativeFollowCheck(ctx, input.Drama)
+		return engine.nativeFollowCheck(ctx, input.Drama, input.Force)
 	case "followSeasons":
-		return engine.nativeFollowSeasons(ctx, input.Drama)
+		return engine.nativeFollowSeasons(ctx, input.Drama, input.Force)
 	case "resolve", "fallback":
 		playback, finish, err := engine.nativeBeginPlayback(ctx, input.Sequence)
 		if err != nil {

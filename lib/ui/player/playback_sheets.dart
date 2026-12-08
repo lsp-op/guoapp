@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -7,7 +8,9 @@ import '../../app_language.dart';
 import '../../media_controls.dart';
 import '../../playback_preferences.dart';
 import '../../playback_session.dart';
+import '../app_scope.dart';
 import '../theme/app_theme.dart';
+import '../theme/motion.dart';
 import 'cast_page.dart';
 import 'danmaku_settings.dart';
 
@@ -84,6 +87,95 @@ class SheetHeader extends StatelessWidget {
 }
 
 const sheetTitle = TextStyle(fontSize: 20, fontWeight: FontWeight.w700);
+
+class DanmakuSettingsSheet extends StatelessWidget {
+  const DanmakuSettingsSheet({
+    super.key,
+    required this.session,
+    required this.onFailure,
+  });
+
+  final PlaybackSession session;
+  final VoidCallback onFailure;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      SheetHeader(
+        children: [
+          Expanded(child: Text(tr('弹幕设置'), style: sheetTitle)),
+          IconButton(
+            onPressed: () => Navigator.pop(context),
+            icon: const Icon(Icons.close_rounded),
+            tooltip: tr('关闭'),
+          ),
+        ],
+      ),
+      Expanded(
+        child: DanmakuSettingsList(session: session, onFailure: onFailure),
+      ),
+    ],
+  );
+}
+
+Future<void> showDanmakuSettingsDrawer(
+  BuildContext context, {
+  required PlaybackSession session,
+  required VoidCallback onFailure,
+}) {
+  final theme = playerTheme(context);
+  return showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    barrierColor: const Color(0x4D000000),
+    transitionDuration: Motion.of(context, Motion.long),
+    pageBuilder: (context, _, _) {
+      final padding = MediaQuery.viewPaddingOf(context);
+      return Align(
+        alignment: Alignment.centerRight,
+        child: Theme(
+          data: theme,
+          child: Material(
+            color: theme.colorScheme.surfaceContainerLow.withValues(alpha: .94),
+            elevation: 8,
+            child: SizedBox(
+              width: math.min(360.0, MediaQuery.sizeOf(context).width),
+              height: double.infinity,
+              child: Padding(
+                padding: EdgeInsets.only(
+                  top: math.max(padding.top, 8),
+                  right: padding.right,
+                  bottom: padding.bottom,
+                ),
+                child: DanmakuSettingsSheet(
+                  session: session,
+                  onFailure: onFailure,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+    transitionBuilder: (context, animation, _, child) {
+      if (Motion.reduced(context)) return child;
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Motion.enter,
+        reverseCurve: Motion.exit,
+      );
+      return SlideTransition(
+        position: Tween(
+          begin: const Offset(1, 0),
+          end: Offset.zero,
+        ).animate(curved),
+        child: child,
+      );
+    },
+  );
+}
 
 class PlaybackSettings extends StatelessWidget {
   const PlaybackSettings({
@@ -259,21 +351,35 @@ class PlaybackSettingsList extends StatelessWidget {
               ],
             ),
           ],
-          if (MediaControls.supported) ...[
+          if (MediaControls.backgroundToggleSupported ||
+              !AppScope.of(context).television) ...[
             if (!session.danmakuSupported) const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(tr('后台播放')),
-              subtitle: Text(
-                Platform.isAndroid || Platform.isIOS
-                    ? tr('离开应用或锁屏后继续播放')
-                    : tr('最小化后继续播放'),
-                style: TextStyle(fontSize: 12, color: label.color),
+            if (MediaControls.backgroundToggleSupported)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(tr('后台播放')),
+                subtitle: Text(
+                  Platform.isAndroid || Platform.isIOS
+                      ? tr('离开应用或锁屏后继续播放')
+                      : tr('最小化后继续播放'),
+                  style: TextStyle(fontSize: 12, color: label.color),
+                ),
+                value: session.backgroundPlayback,
+                onChanged: (value) =>
+                    _change(() => session.setBackgroundPlayback(value)),
               ),
-              value: session.backgroundPlayback,
-              onChanged: (value) =>
-                  _change(() => session.setBackgroundPlayback(value)),
-            ),
+            if (!AppScope.of(context).television)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(tr('退出播放页后继续播放')),
+                subtitle: Text(
+                  tr('播放中返回主界面时继续播放'),
+                  style: TextStyle(fontSize: 12, color: label.color),
+                ),
+                value: session.keepPlayingOnExit,
+                onChanged: (value) =>
+                    _change(() => session.setKeepPlayingOnExit(value)),
+              ),
           ],
           if (onMiniWindow case final onMiniWindow?)
             ListTile(
